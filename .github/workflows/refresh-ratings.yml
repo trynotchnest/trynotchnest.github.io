@@ -2,8 +2,8 @@ name: Refresh ratings + ping IndexNow
 
 on:
   schedule:
-    # Daily at 04:00 UTC
-    - cron: "0 4 * * *"
+    # Weekly, Monday 04:00 UTC
+    - cron: "0 4 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -31,7 +31,7 @@ jobs:
           if [[ -n $(git status --porcelain) ]]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add index.html
+            git add -u
             git commit -m "chore: refresh AggregateRating + IndexNow ping"
             git push
           else

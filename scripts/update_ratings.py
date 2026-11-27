@@ -28,6 +28,14 @@ APP_ID = "6747612321"
 HOST = "notchnest.app"
 INDEXNOW_KEY = "e348658e6461a8012892dff0e066abe8"
 
+# US storefront, macOS platform (the ",32" suffix). This is the only endpoint
+# that returns the Mac App Store rating count + star histogram; the public
+# itunes.apple.com/lookup endpoint reports 0 ratings for Mac apps, and the
+# apps.apple.com web product page returns platform=web (also 0 / "not enough
+# ratings"). Apple shows a single unified rating count across storefronts, so
+# the US storefront number matches what every user sees in the card.
+MAC_STOREFRONT = "143441-1,32"
+
 STOREFRONTS = [
     "us", "gb", "de", "fr", "jp", "cn", "in", "ca", "au", "kr", "br", "es",
     "it", "mx", "nl", "se", "no", "dk", "fi", "pl", "tr", "ru", "hk", "tw",
@@ -45,9 +53,43 @@ def fetch_json(url, timeout=8):
         return None
 
 
+def fetch_mac_rating():
+    """Primary source: the Mac App Store's own storefront endpoint, which carries
+    the real macOS ratingCount + ratingCountList. Returns (value, count) or None."""
+    url = f"https://itunes.apple.com/WebObjects/MZStore.woa/wa/viewSoftware?id={APP_ID}"
+    try:
+        req = urllib.request.Request(url, headers={
+            "X-Apple-Store-Front": MAC_STOREFRONT,
+            "User-Agent": "AppStore/3.0 (Macintosh; macOS 14.0; 24A335)",
+            "Accept": "application/json",
+            "Accept-Language": "en-us, en;q=0.9",
+        })
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.loads(r.read().decode())
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError, OSError):
+        return None
+    results = (
+        data.get("storePlatformData", {}).get("product-dv", {}).get("results", {})
+        or data.get("results", {})
+    )
+    app = results.get(APP_ID) or (next(iter(results.values()), None) if results else None)
+    if not isinstance(app, dict):
+        return None
+    ur = app.get("userRating") or {}
+    count = ur.get("ratingCount") or 0
+    value = ur.get("value") or 0
+    if count and value:
+        return round(float(value), 1), int(count)
+    return None
+
+
 def aggregate_ratings():
-    """Sum userRatingCount across storefronts, compute weighted average.
-    Fallback to RSS feed if all lookup endpoints return 0."""
+    """Prefer the Mac App Store storefront count; fall back to summing the public
+    lookup endpoints, then to the US RSS reviews feed."""
+    mac = fetch_mac_rating()
+    if mac:
+        return mac[0], mac[1], "Mac App Store storefront"
+
     total_count = 0
     weighted = 0.0
     for cc in STOREFRONTS:
